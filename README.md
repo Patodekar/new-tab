@@ -89,17 +89,6 @@ On a fresh install (or after clicking **Reset clock**):
 
 ---
 
-## Showcase Website
-
-The self-contained showcase site lives in [`website/`](website/index.html) (includes its own `images/`, `fonts/`, `assets/`, `new-tab.zip`, and `version.json` — ready to deploy directly to Vercel with Root Directory set to `website`).
-
-- Dark Apple Liquid Glass UI using **New Tab UI** & **Oswald** fonts
-- Interactive MacBook preview with depth-layered `New Tab` title and 3D floating browser logos (Chrome, Brave, Edge, Firefox, Opera)
-- Auto-rotating scenes every `2.5s` with matching background light bloom
-- Filterable 15-theme gallery, feature bento cards, install guide, and floating **Donate** button with UPI QR & copyable ID
-
----
-
 ## Releasing an Update
 
 1. Bump `"version"` in `manifest.json` (e.g. `1.7.1` → `1.7.2`).
