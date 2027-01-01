@@ -1512,11 +1512,15 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   refit(menu, () => menuFor);
   refit(picker, () => pickFor);
   let pickFor = null;
+  let pickBookmarks = [];
+  let pickSeq = 0;
   function closePicker() {
     if (picker.hidden) return;
+    pickSeq++;
     mounted.get(pickFor?.id)?.classList.remove('w-editing');
     picker.hidden = true;
     pickFor = null;
+    pickBookmarks = [];
   }
   document.addEventListener('pointerdown', (e) => { if (!picker.contains(e.target) && !e.target.closest?.('.fd-add')) closePicker(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
@@ -1525,10 +1529,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (pickFor === w) return closePicker();
     closeMenu(); closePicker();
     pickFor = w;
+    pickBookmarks = [];
+    const seq = ++pickSeq;
     mounted.get(w.id)?.classList.add('w-editing');
     picker.innerHTML = `
       <div class="w-menu-head"><span class="w-menu-icon">${WIDGET_TYPES.folder.icon}</span><div class="w-menu-titles"><div class="w-menu-title">Add apps</div><div class="w-menu-kind"></div></div></div>
-      <input type="search" class="w-input fd-find" placeholder="Search your apps" aria-label="Search your apps" autocomplete="off" spellcheck="false">
+      <input type="search" class="w-input fd-find" placeholder="Search apps or bookmarks" aria-label="Search apps or bookmarks" autocomplete="off" spellcheck="false">
       <div class="fd-pick-list" role="listbox" aria-multiselectable="true"></div>
       <div class="s-row w-actions w-menu-foot"><button type="button" class="w-menu-btn fd-done">Done</button></div>`;
     picker.querySelector('.w-menu-kind').textContent = `to ${w.data.title || 'App folder'}`;
@@ -1539,17 +1545,31 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     picker.hidden = false;
     placeMenu(w, at, picker);
     find.focus({ preventScroll: true });
+    if (apps.bookmarks) {
+      apps.bookmarks().then((list) => {
+        if (seq !== pickSeq || pickFor !== w) return;
+        pickBookmarks = list || [];
+        drawPicker(w);
+        placeMenu(w, null, picker);
+      }).catch(() => {});
+    }
   }
 
-  // This folder's apps (ticked) first, then the rest of your apps, filtered by the search box.
+  // This folder's apps (ticked) first, then the rest of your apps, then Chrome bookmarks not yet added as apps.
   function drawPicker(w) {
     const list = picker.querySelector('.fd-pick-list');
     const q = picker.querySelector('.fd-find').value.trim().toLowerCase();
-    const mine = (w.data.ids || []).filter((id) => apps.all().some((a) => a.id === id));
-    const rows = [...mine.map((id) => apps.all().find((a) => a.id === id)), ...apps.all().filter((a) => !mine.includes(a.id))]
-      .filter((a) => !q || a.name.toLowerCase().includes(q));
-    list.innerHTML = rows.length ? '' : `<p class="fd-empty">${q ? 'No app matches that.' : 'No apps yet. Add some to the bar with + first.'}</p>`;
-    for (const app of rows) {
+    const allApps = apps.all();
+    const mine = (w.data.ids || []).filter((id) => allApps.some((a) => a.id === id));
+    const appRows = [...mine.map((id) => allApps.find((a) => a.id === id)), ...allApps.filter((a) => !mine.includes(a.id))]
+      .filter((a) => !q || a.name.toLowerCase().includes(q) || (a.url || '').toLowerCase().includes(q));
+    const existingKeys = new Set(allApps.map((a) => (apps.urlKey ? apps.urlKey(a.url) : a.url)));
+    const bmRows = pickBookmarks
+      .filter((bm) => !existingKeys.has(bm.key))
+      .filter((bm) => !q || bm.fullName.toLowerCase().includes(q) || bm.url.toLowerCase().includes(q));
+
+    list.innerHTML = (appRows.length || bmRows.length) ? '' : `<p class="fd-empty">${q ? 'No app or bookmark matches that.' : 'No apps or bookmarks yet. Add some with + first.'}</p>`;
+    for (const app of appRows) {
       const on = mine.includes(app.id);
       const b = document.createElement('button');
       b.type = 'button';
@@ -1570,6 +1590,47 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
         placeMenu(w, null, picker);
       });
       list.append(b);
+    }
+    if (bmRows.length) {
+      const head = document.createElement('div');
+      head.className = 'w-menu-section';
+      head.textContent = 'Bookmarks';
+      list.append(head);
+      for (const bm of bmRows) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fd-pick-row';
+        b.title = bm.fullName;
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', 'false');
+        b.innerHTML = '<img alt="" draggable="false"><span></span><i class="fd-tick" aria-hidden="true"></i>';
+        const img = b.querySelector('img');
+        const ic = apps.bookmarkIcon ? apps.bookmarkIcon(bm) : { primary: '' };
+        img.referrerPolicy = 'strict-origin-when-cross-origin';
+        img.src = ic.primary || ic.fallback || ic.letter || '';
+        img.onerror = () => {
+          if (ic.fallback && img.src !== ic.fallback) {
+            img.src = ic.fallback;
+            img.onerror = () => { img.onerror = null; if (ic.letter) img.src = ic.letter; };
+          } else {
+            img.onerror = null;
+            if (ic.letter) img.src = ic.letter;
+          }
+        };
+        b.querySelector('span').textContent = bm.name;
+        b.addEventListener('click', async () => {
+          const ids = w.data.ids = w.data.ids || [];
+          const here = ids.filter((id) => apps.all().some((a) => a.id === id)).length;
+          if (!w.data.compact && !fitFolder(w, here + 1)) return;
+          const app = await apps.ensureBookmarkApp(bm);
+          if (!ids.includes(app.id)) ids.push(app.id);
+          save(); apps.changed(); refresh(w);
+          mounted.get(w.id)?.classList.add('w-editing');
+          drawPicker(w);
+          placeMenu(w, null, picker);
+        });
+        list.append(b);
+      }
     }
   }
 

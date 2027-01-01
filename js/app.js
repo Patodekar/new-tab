@@ -994,14 +994,14 @@ const urlKey = (u) => {
 };
 const POPULAR_KEYS = new Set(POPULAR.map(([, url]) => urlKey(url)));
 
-function collectBookmarkSites(node, out, seen) {
+function collectBookmarkSites(node, out, seen, skipPopular = true) {
   for (const item of node.children ?? []) {
-    if (item.children) { collectBookmarkSites(item, out, seen); continue; }
+    if (item.children) { collectBookmarkSites(item, out, seen, skipPopular); continue; }
     try {
       const parsed = new URL(item.url);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
       const key = urlKey(item.url);
-      if (POPULAR_KEYS.has(key) || seen.has(key)) continue;
+      if ((skipPopular && POPULAR_KEYS.has(key)) || seen.has(key)) continue;
       seen.add(key);
       const label = (item.title || prettyName(item.url) || parsed.hostname).trim();
       out.push({ name: label.slice(0, 28), fullName: label, url: item.url, host: hostOf(item.url), key });
@@ -1009,13 +1009,13 @@ function collectBookmarkSites(node, out, seen) {
   }
 }
 
-async function loadBookmarkSites() {
+async function loadBookmarkSites({ includePopular = false } = {}) {
   const api = globalThis.chrome?.bookmarks;
   if (!api?.getTree) return [];
   try {
     const [root] = await api.getTree();
     const sites = [];
-    if (root) collectBookmarkSites(root, sites, new Set());
+    if (root) collectBookmarkSites(root, sites, new Set(), !includePopular);
     return sites;
   } catch {
     return [];
@@ -1466,8 +1466,9 @@ const SETTINGS = [
   },
 ];
 
-const UPDATE_URL = 'https://raw.githubusercontent.com/Patodekar/new-tab/main/website/version.json';
-const UPDATE_FALLBACK_ZIP = 'https://raw.githubusercontent.com/Patodekar/new-tab/main/website/new-tab.zip';
+const UPDATE_URL = 'https://newtab-samarth.vercel.app/version.json';
+const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/Patodekar/new-tab/main/manifest.json';
+const UPDATE_FALLBACK_ZIP = 'https://newtab-samarth.vercel.app/new-tab.zip';
 const updateState = { status: 'idle', latest: '', notes: '', downloadUrl: '', available: false };
 
 function isNewerVersion(remote, current) {
@@ -1479,18 +1480,29 @@ function isNewerVersion(remote, current) {
   return false;
 }
 
+async function fetchJsonNoCache(url) {
+  const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
 async function checkForUpdates() {
   updateState.status = 'checking';
   updateState.available = false;
   settingsUI.refresh();
   try {
-    const res = await fetch(`${UPDATE_URL}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
+    let data;
+    let fromManifest = false;
+    try {
+      data = await fetchJsonNoCache(UPDATE_URL);
+    } catch {
+      data = await fetchJsonNoCache(UPDATE_MANIFEST_URL);
+      fromManifest = true;
+    }
     const latest = String(data?.version || '').trim();
     if (!latest) throw new Error('Missing version');
     updateState.latest = latest;
-    updateState.notes = String(data?.notes || '').trim();
+    updateState.notes = fromManifest ? '' : String(data?.notes || '').trim();
     updateState.downloadUrl = /^https:\/\//i.test(data?.downloadUrl || '') ? data.downloadUrl : UPDATE_FALLBACK_ZIP;
     updateState.available = isNewerVersion(latest, appVersion || '0.0.0');
     updateState.status = updateState.available ? 'available' : 'current';
@@ -2273,7 +2285,31 @@ const widgets = createWidgetLayer({
   getList: () => (profile().widgets = profile().widgets || []),
   save,
   getSettings: () => state.settings,
-  apps: { all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock() },
+  apps: {
+    all: () => profile().apps,
+    onBar: barApps,
+    icon: iconSrc,
+    changed: () => renderDock(),
+    bookmarks: () => loadBookmarkSites({ includePopular: true }),
+    bookmarkIcon: (item) => ({
+      primary: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(item.host)}&sz=64`,
+      fallback: chromeFaviconUrl(item.url),
+      letter: letterTile(item.name),
+    }),
+    urlKey,
+    ensureBookmarkApp: async (item) => {
+      const existing = profile().apps.find((a) => urlKey(a.url) === item.key);
+      if (existing) return existing;
+      const app = { id: uid(), name: item.name, url: item.url, icon: null };
+      const cache = await loadPopIcons();
+      const cached = cache[item.host]?.icon;
+      if (cached) await applyIcon(app, cached);
+      profile().apps.push(app);
+      save();
+      if (!app.icon) queueIcon(app);
+      return app;
+    },
+  },
   getBounds: () => {
     const edge = Math.max(16, innerWidth * .023);
     return {
