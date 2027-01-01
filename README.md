@@ -4,6 +4,9 @@ A clean, customizable new tab extension with depth-layered wallpapers, a clock, 
 
 Developed by **Samarth Patodekar**.
 
+<img width="1917" height="1027" alt="Screenshot 2027-01-01 154049" src="https://github.com/user-attachments/assets/6584b86a-462b-4ed8-8fb7-25457d90e60a" />
+
+
 ---
 
 ## Download
