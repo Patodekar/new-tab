@@ -1,0 +1,5 @@
+@font-face { font-family: 'New Tab UI'; font-weight: 300; font-display: swap; src: url('fonts/light-font.otf') format('opentype'); }
+@font-face { font-family: 'New Tab UI'; font-weight: 400; font-display: swap; src: url('fonts/regular-font.otf') format('opentype'); }
+@font-face { font-family: 'New Tab UI'; font-weight: 500; font-display: swap; src: url('fonts/medium-font.otf') format('opentype'); }
+@font-face { font-family: 'New Tab UI'; font-weight: 700; font-display: swap; src: url('fonts/bold-font.otf') format('opentype'); }
+@font-face { font-family: 'Oswald'; font-weight: 200 700; font-display: swap; src: url('assets/fonts/oswald-latin-wght-normal.woff2') format('woff2'); }
